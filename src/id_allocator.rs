@@ -148,9 +148,40 @@ impl Allocator {
 fn compact(free: &mut FreeSetAndTip) {
     let next = &mut free.next_to_allocate;
 
-    while *next > 1 && free.free_set.contains(&(*next - 1)) {
-        free.free_set.remove(&(*next - 1));
+    debug_assert!(free.free_set.last().is_none_or(|&max_id| max_id < *next));
+
+    while *next > 1 && free.free_set.last() == Some(&(*next - 1)) {
+        free.free_set.pop_last();
         *next -= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn allocator_compact_and_reuse() {
+        let alloc = Allocator::default();
+        let ids: Vec<u64> = (0..64).map(|_| alloc.allocate()).collect();
+        assert_eq!(ids, (0..64).collect::<Vec<_>>());
+        assert_eq!(alloc.max_allocated(), Some(63));
+
+        // Freeing interior IDs does not shrink the tip.
+        for id in (2..32).step_by(2) {
+            alloc.free(id);
+        }
+        assert_eq!(alloc.max_allocated(), Some(63));
+
+        // Freeing the tail shrinks the tip back to 32 (leaving 31 allocated).
+        for id in (32..64).rev() {
+            alloc.free(id);
+        }
+        assert_eq!(alloc.max_allocated(), Some(31));
+
+        // Re-allocations reuse the lowest freed IDs first.
+        assert_eq!(alloc.allocate(), 2);
+        assert_eq!(alloc.allocate(), 4);
     }
 }
 

@@ -201,12 +201,12 @@ const fn overhead_for_size(size: usize) -> usize {
 
 fn slab_for_size(size: usize) -> u8 {
     let total_size = size + overhead_for_size(size);
-    for (idx, slab_size) in SLAB_SIZES.iter().enumerate() {
-        if *slab_size >= total_size {
-            return u8::try_from(idx).unwrap();
-        }
+    let idx = SLAB_SIZES.partition_point(|&slab_size| slab_size < total_size);
+    if idx < SLAB_SIZES.len() {
+        idx as u8
+    } else {
+        u8::MAX
     }
-    u8::MAX
 }
 
 pub use inline_array::InlineArray;
@@ -1115,5 +1115,35 @@ impl Heap {
 
     pub(crate) fn objects_to_defrag(&self) -> FnvHashSet<ObjectId> {
         self.table.objects_to_defrag()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn linear_slab_for_size(size: usize) -> u8 {
+        let total_size = size + overhead_for_size(size);
+        for (idx, slab_size) in SLAB_SIZES.iter().enumerate() {
+            if *slab_size >= total_size {
+                return u8::try_from(idx).unwrap();
+            }
+        }
+        u8::MAX
+    }
+
+    #[test]
+    fn slab_for_size_matches_linear_scan() {
+        for size in 0..=100_000usize {
+            assert_eq!(slab_for_size(size), linear_slab_for_size(size));
+        }
+        for &slab_size in &SLAB_SIZES {
+            for delta in -16isize..=16isize {
+                let size = slab_size.saturating_add_signed(delta);
+                if size <= usize::MAX - 16 {
+                    assert_eq!(slab_for_size(size), linear_slab_for_size(size));
+                }
+            }
+        }
     }
 }
